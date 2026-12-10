@@ -1,0 +1,195 @@
+name: Desktop apps
+
+on:
+  push:
+    tags: ['desktop-v*']   # e.g. desktop-v1.0.0 (kept separate from upstream's v* tags)
+  schedule:
+    - cron: '23 3 * * *'
+  workflow_dispatch:       # publishes if the latest upstream version has no release
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  HUSKY: '0'
+  NODE_VERSION: '22'
+
+jobs:
+  check:
+    name: Check for a new upstream version
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.c.outputs.tag }}
+      release: ${{ steps.c.outputs.release }}
+      build: ${{ steps.c.outputs.build }}
+    steps:
+      - id: c
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" == refs/tags/desktop-v* ]]; then
+            release="$GITHUB_REF_NAME"
+            tag="v${release#desktop-v}"; tag="${tag%-r*}"
+          else
+            tags=$(git ls-remote --tags --refs --sort=-v:refname https://github.com/alam00000/bentopdf 'v*')
+            tag=$(echo "$tags" | sed 's#.*refs/tags/##' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sed -n 1p)
+            release="desktop-$tag"
+          fi
+          build=true
+          if gh release view "$release" >/dev/null 2>&1; then build=false; fi
+          printf 'tag=%s\nrelease=%s\nbuild=%s\n' "$tag" "$release" "$build" >> "$GITHUB_OUTPUT"
+
+  web:
+    name: Build BentoPDF web bundle (offline WASM)
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: alam00000/bentopdf
+          ref: ${{ needs.check.outputs.tag }}
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          path: wrapper
+          sparse-checkout: desktop
+          persist-credentials: false
+      - run: rm -rf desktop && cp -r wrapper/desktop desktop
+
+      - name: Read upstream BentoPDF version
+        id: ver
+        run: |
+          v=$(node -p "JSON.parse(require('fs').readFileSync('package.json','utf8')).version")
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "BentoPDF version: $v"
+          # Release tags must be desktop-v<version> (or desktop-v<version>-r2, -r3 ... for wrapper-only fixes)
+          if [[ "$GITHUB_REF" == refs/tags/desktop-v* ]]; then
+            t="${GITHUB_REF_NAME#desktop-v}"
+            if [[ "$t" != "$v" && ! "$t" =~ ^"$v"-r[0-9]+$ ]]; then
+              echo "::error::Tag $GITHUB_REF_NAME does not match upstream version $v (expected desktop-v$v or desktop-v$v-rN)"
+              exit 1
+            fi
+          fi
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - run: npm ci
+
+      - name: Build site with bundled WASM/OCR assets
+        run: bash desktop/scripts/build-web.sh
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: web-dist
+          path: dist
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  package:
+    name: Package (${{ matrix.name }})
+    needs: web
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux
+            os: ubuntu-24.04
+            args: --linux AppImage deb rpm --x64
+          - name: windows
+            os: windows-latest
+            args: --win nsis --x64
+          - name: macos
+            os: macos-latest
+            args: --mac dmg --arm64
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: desktop
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: web-dist
+          path: desktop/app
+
+      - name: Ensure rpmbuild is available
+        if: matrix.name == 'linux'
+        run: |
+          command -v rpmbuild >/dev/null || {
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends rpm
+          }
+
+      - name: Install Electron + electron-builder
+        working-directory: desktop
+        run: npm ci
+
+      - name: Package
+        working-directory: desktop
+        shell: bash
+        env:
+          VERSION: ${{ needs.web.outputs.version }}
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'   # no code signing certs configured
+        run: npx electron-builder ${{ matrix.args }} --publish never -c.extraMetadata.version="$VERSION"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: desktop-${{ matrix.name }}
+          path: |
+            desktop/dist/*.AppImage
+            desktop/dist/*.deb
+            desktop/dist/*.rpm
+            desktop/dist/*.exe
+            desktop/dist/*.dmg
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Publish GitHub release
+    needs: [check, package]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: desktop-*
+          merge-multiple: true
+          path: out
+
+      - name: Checksums
+        working-directory: out
+        run: sha256sum * > SHA256SUMS
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ needs.check.outputs.release }}
+          TAG: ${{ needs.check.outputs.tag }}
+        run: |
+          gh release create "$RELEASE" out/* \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "BentoPDF Desktop ${RELEASE#desktop-v}" \
+            --notes "Built from https://github.com/alam00000/bentopdf/tree/$TAG"

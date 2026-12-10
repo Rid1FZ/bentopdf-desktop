@@ -1,0 +1,68 @@
+{
+  "name": "bentopdf-desktop",
+  "productName": "BentoPDF",
+  "version": "1.0.0",
+  "description": "Offline desktop build of BentoPDF",
+  "homepage": "https://github.com/Rid1FZ/bentopdf-desktop",
+  "author": "Rid1FZ <Rid1FZ@users.noreply.github.com>",
+  "license": "AGPL-3.0",
+  "main": "main.js",
+  "desktopName": "bentopdf-desktop.desktop",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder"
+  },
+  "devDependencies": {
+    "electron": "^45.4.1",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "io.github.rid1fz.bentopdf",
+    "productName": "BentoPDF",
+    "files": [
+      "main.js",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "app",
+        "to": "app"
+      }
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb",
+        "rpm"
+      ],
+      "category": "Office",
+      "icon": "assets/icon.png",
+      "syncDesktopName": true
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "assets/icon.png"
+    },
+    "nsis": {
+      "artifactName": "BentoPDF-Setup-${version}.${ext}"
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.productivity",
+      "icon": "assets/icon.png"
+    },
+    "dmg": {
+      "artifactName": "BentoPDF-${version}-${arch}.${ext}"
+    },
+    "electronLanguages": [
+      "en-US"
+    ]
+  }
+}
