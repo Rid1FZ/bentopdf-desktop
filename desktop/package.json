@@ -19,6 +19,10 @@
   "build": {
     "appId": "io.github.rid1fz.bentopdf",
     "productName": "BentoPDF",
+    "asar": true,
+    "compression": "maximum",
+    "removePackageScripts": true,
+    "removePackageKeywords": true,
     "files": [
       "main.js",
       "package.json"
@@ -29,6 +33,17 @@
         "to": "app"
       }
     ],
+    "electronLanguages": [
+      "en-US"
+    ],
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "onlyLoadAppFromAsar": true,
+      "grantFileProtocolExtraPrivileges": false,
+      "resetAdHocDarwinSignature": true
+    },
     "directories": {
       "output": "dist"
     },
@@ -38,9 +53,23 @@
         "deb",
         "rpm"
       ],
+      "executableName": "bentopdf-desktop",
       "category": "Office",
       "icon": "assets/icon.png",
-      "syncDesktopName": true
+      "syncDesktopName": true,
+      "desktop": {
+        "entry": {
+          "StartupWMClass": "bentopdf-desktop",
+          "StartupNotify": "true"
+        }
+      }
+    },
+    "deb": {
+      "compression": "xz"
+    },
+    "rpm": {
+      "compression": "xz",
+      "packageCategory": "Applications/Productivity"
     },
     "win": {
       "target": [
@@ -60,9 +89,6 @@
     },
     "dmg": {
       "artifactName": "BentoPDF-${version}-${arch}.${ext}"
-    },
-    "electronLanguages": [
-      "en-US"
-    ]
+    }
   }
 }
