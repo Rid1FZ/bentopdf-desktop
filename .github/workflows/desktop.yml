@@ -2,7 +2,7 @@ name: Desktop apps
 
 on:
   push:
-    tags: ['desktop-v*']   # e.g. desktop-v1.0.0 (kept separate from upstream's v* tags)
+    tags: ['desktop-v[0-9]*.[0-9]*.[0-9]*']   # e.g. desktop-v1.2.3, desktop-v1.2.3-1, desktop-v1.2.3-r2
   schedule:
     - cron: '23 3 * * *'
   workflow_dispatch:
@@ -41,7 +41,12 @@ jobs:
           set -euo pipefail
           if [[ "$GITHUB_REF" == refs/tags/desktop-v* ]]; then
             release="$GITHUB_REF_NAME"
-            tag="v${release#desktop-v}"; tag="${tag%-r*}"
+            if [[ "$release" =~ ^desktop-v([0-9]+\.[0-9]+\.[0-9]+)(-r?[0-9]+)?$ ]]; then
+              tag="v${BASH_REMATCH[1]}"
+            else
+              echo "::error::Invalid tag '$release' (expected desktop-vX.Y.Z, desktop-vX.Y.Z-N, or desktop-vX.Y.Z-rN)"
+              exit 1
+            fi
           else
             tags=$(git ls-remote --tags --refs --sort=-v:refname https://github.com/alam00000/bentopdf 'v*')
             tag=$(echo "$tags" | sed 's#.*refs/tags/##' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sed -n 1p)
@@ -80,11 +85,11 @@ jobs:
           v=$(node -p "JSON.parse(require('fs').readFileSync('package.json','utf8')).version")
           echo "version=$v" >> "$GITHUB_OUTPUT"
           echo "BentoPDF version: $v"
-          # Release tags must be desktop-v<version> (or desktop-v<version>-r2, -r3 ... for wrapper-only fixes)
+          # Release tags must be desktop-v<version> (or desktop-v<version>-1 / -r2 for wrapper-only fixes)
           if [[ "$GITHUB_REF" == refs/tags/desktop-v* ]]; then
             t="${GITHUB_REF_NAME#desktop-v}"
-            if [[ "$t" != "$v" && ! "$t" =~ ^"$v"-r[0-9]+$ ]]; then
-              echo "::error::Tag $GITHUB_REF_NAME does not match upstream version $v (expected desktop-v$v or desktop-v$v-rN)"
+            if [[ "$t" != "$v" && ! "$t" =~ ^"$v"-r?[0-9]+$ ]]; then
+              echo "::error::Tag $GITHUB_REF_NAME does not match upstream version $v (expected desktop-v$v, desktop-v$v-N, or desktop-v$v-rN)"
               exit 1
             fi
           fi
