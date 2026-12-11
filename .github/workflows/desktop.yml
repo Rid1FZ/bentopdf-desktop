@@ -5,7 +5,12 @@ on:
     tags: ['desktop-v*']   # e.g. desktop-v1.0.0 (kept separate from upstream's v* tags)
   schedule:
     - cron: '23 3 * * *'
-  workflow_dispatch:       # publishes if the latest upstream version has no release
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Build and upload artifacts only (skip GitHub Release)'
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -31,6 +36,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
         run: |
           set -euo pipefail
           if [[ "$GITHUB_REF" == refs/tags/desktop-v* ]]; then
@@ -42,7 +48,9 @@ jobs:
             release="desktop-$tag"
           fi
           build=true
-          if gh release view "$release" >/dev/null 2>&1; then build=false; fi
+          if [[ "$DRY_RUN" != "true" ]] && gh release view "$release" >/dev/null 2>&1; then
+            build=false
+          fi
           printf 'tag=%s\nrelease=%s\nbuild=%s\n' "$tag" "$release" "$build" >> "$GITHUB_OUTPUT"
 
   web:
@@ -169,6 +177,7 @@ jobs:
   release:
     name: Publish GitHub release
     needs: [check, package]
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
